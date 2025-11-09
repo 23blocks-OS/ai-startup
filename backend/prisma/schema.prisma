@@ -1,0 +1,304 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  password      String
+  firstName     String
+  lastName      String
+  role          UserRole @default(FOUNDER)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  lastLoginAt   DateTime?
+
+  companies     CompanyMember[]
+  notes         Note[]
+  aiSessions    AISession[]
+  comments      Comment[]
+  activities    Activity[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  FOUNDER
+  CO_FOUNDER
+  TEAM_MEMBER
+  ADVISOR
+  INVESTOR
+}
+
+model Company {
+  id            String   @id @default(uuid())
+  name          String
+  description   String?
+  industry      String?
+  stage         StartupStage @default(IDEA)
+  foundedDate   DateTime?
+  website       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  members       CompanyMember[]
+  businessPlan  BusinessPlan?
+  capTable      CapTable?
+  notes         Note[]
+  aiSessions    AISession[]
+  exitStrategy  ExitStrategy?
+  activities    Activity[]
+
+  @@map("companies")
+}
+
+enum StartupStage {
+  IDEA
+  VALIDATION
+  MVP
+  EARLY_TRACTION
+  GROWTH
+  SCALING
+  MATURE
+}
+
+model CompanyMember {
+  id          String   @id @default(uuid())
+  userId      String
+  companyId   String
+  role        MemberRole
+  equity      Float?
+  joinedAt    DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@map("company_members")
+}
+
+enum MemberRole {
+  OWNER
+  CO_FOUNDER
+  EMPLOYEE
+  ADVISOR
+  INVESTOR
+}
+
+model Note {
+  id          String   @id @default(uuid())
+  title       String
+  content     String
+  category    NoteCategory @default(GENERAL)
+  tags        String[]
+  companyId   String
+  authorId    String
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  author      User     @relation(fields: [authorId], references: [id])
+  comments    Comment[]
+
+  @@map("notes")
+}
+
+enum NoteCategory {
+  GENERAL
+  IDEA
+  MARKET_RESEARCH
+  PRODUCT
+  TECHNOLOGY
+  MARKETING
+  SALES
+  FINANCE
+  LEGAL
+  HR
+}
+
+model AISession {
+  id          String   @id @default(uuid())
+  type        AISessionType
+  title       String
+  context     Json
+  messages    Json[]
+  companyId   String
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@map("ai_sessions")
+}
+
+enum AISessionType {
+  IDEA_EXPLORATION
+  BUSINESS_PLANNING
+  MARKET_ANALYSIS
+  FINANCIAL_MODELING
+  EXIT_PLANNING
+  GENERAL_ADVICE
+}
+
+model BusinessPlan {
+  id                String   @id @default(uuid())
+  companyId         String   @unique
+  executiveSummary  String?
+  problemStatement  String?
+  solution          String?
+  marketAnalysis    Json?
+  competitiveAnalysis Json?
+  businessModel     Json?
+  marketingStrategy Json?
+  financialProjections Json?
+  team              Json?
+  milestones        Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("business_plans")
+}
+
+model CapTable {
+  id          String   @id @default(uuid())
+  companyId   String   @unique
+  totalShares Float
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stakeholders Stakeholder[]
+  rounds      FundingRound[]
+
+  @@map("cap_tables")
+}
+
+model Stakeholder {
+  id          String   @id @default(uuid())
+  capTableId  String
+  name        String
+  type        StakeholderType
+  shares      Float
+  percentage  Float
+  vestingSchedule Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  capTable    CapTable @relation(fields: [capTableId], references: [id], onDelete: Cascade)
+
+  @@map("stakeholders")
+}
+
+enum StakeholderType {
+  FOUNDER
+  EMPLOYEE
+  ADVISOR
+  ANGEL_INVESTOR
+  VC_INVESTOR
+  STRATEGIC_INVESTOR
+}
+
+model FundingRound {
+  id              String   @id @default(uuid())
+  capTableId      String
+  name            String
+  type            RoundType
+  amount          Float
+  valuation       Float
+  date            DateTime
+  leadInvestor    String?
+  terms           Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  capTable        CapTable @relation(fields: [capTableId], references: [id], onDelete: Cascade)
+
+  @@map("funding_rounds")
+}
+
+enum RoundType {
+  PRE_SEED
+  SEED
+  SERIES_A
+  SERIES_B
+  SERIES_C
+  SERIES_D
+  BRIDGE
+  MEZZANINE
+}
+
+model ExitStrategy {
+  id          String   @id @default(uuid())
+  companyId   String   @unique
+  type        ExitType?
+  targetValuation Float?
+  timeline    String?
+  acquirerProfile Json?
+  preparation Json?
+  milestones  Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("exit_strategies")
+}
+
+enum ExitType {
+  ACQUISITION
+  IPO
+  MERGER
+  SECONDARY_SALE
+  MANAGEMENT_BUYOUT
+}
+
+model Comment {
+  id          String   @id @default(uuid())
+  content     String
+  noteId      String
+  authorId    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  note        Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  author      User     @relation(fields: [authorId], references: [id])
+
+  @@map("comments")
+}
+
+model Activity {
+  id          String   @id @default(uuid())
+  type        ActivityType
+  description String
+  metadata    Json?
+  companyId   String
+  userId      String
+  createdAt   DateTime @default(now())
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@map("activities")
+}
+
+enum ActivityType {
+  NOTE_CREATED
+  NOTE_UPDATED
+  AI_SESSION_STARTED
+  BUSINESS_PLAN_UPDATED
+  CAP_TABLE_UPDATED
+  FUNDING_ROUND_ADDED
+  EXIT_STRATEGY_UPDATED
+  MEMBER_ADDED
+  COMMENT_ADDED
+}

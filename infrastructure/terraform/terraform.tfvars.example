@@ -1,0 +1,21 @@
+aws_region         = "us-east-1"
+environment        = "dev"
+project_name       = "ai-startup"
+vpc_cidr           = "10.0.0.0/16"
+availability_zones = ["us-east-1a", "us-east-1b"]
+
+# Database
+db_name           = "ai_startup"
+db_username       = "ai_startup_admin"
+db_password       = "CHANGE_THIS_PASSWORD"
+db_instance_class = "db.t3.micro"
+
+# Redis
+redis_node_type = "cache.t3.micro"
+
+# Application Secrets
+jwt_secret        = "CHANGE_THIS_JWT_SECRET"
+anthropic_api_key = "YOUR_ANTHROPIC_API_KEY"
+
+# Optional: Domain name
+domain_name = ""
