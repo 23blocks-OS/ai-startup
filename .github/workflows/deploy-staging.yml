@@ -1,0 +1,176 @@
+name: Deploy to Staging
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  ENVIRONMENT: staging
+  ECR_REPOSITORY: ai-startup-backend
+  ECS_CLUSTER: ai-startup-cluster-staging
+  ECS_SERVICE: ai-startup-backend-staging
+  S3_BUCKET: ai-startup-frontend-staging
+
+jobs:
+  build-and-deploy-backend:
+    name: Build and Deploy Backend to Staging
+    runs-on: ubuntu-latest
+    environment: staging
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_STAGING }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Create ECR repository if not exists
+        continue-on-error: true
+        run: |
+          aws ecr create-repository \
+            --repository-name ${{ env.ECR_REPOSITORY }}-${{ env.ENVIRONMENT }} \
+            --region ${{ env.AWS_REGION }} || echo "Repository already exists"
+
+      - name: Build, tag, and push backend image
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        working-directory: backend
+        run: |
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:$IMAGE_TAG .
+          docker tag $ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:latest
+          docker tag $ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:$ENVIRONMENT-latest
+
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:latest
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:$ENVIRONMENT-latest
+
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY-$ENVIRONMENT:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+      - name: Update ECS service
+        run: |
+          if aws ecs describe-clusters --clusters ${{ env.ECS_CLUSTER }} --region ${{ env.AWS_REGION }} | grep -q ACTIVE; then
+            aws ecs update-service \
+              --cluster ${{ env.ECS_CLUSTER }} \
+              --service ${{ env.ECS_SERVICE }} \
+              --force-new-deployment \
+              --region ${{ env.AWS_REGION }}
+
+            aws ecs wait services-stable \
+              --cluster ${{ env.ECS_CLUSTER }} \
+              --services ${{ env.ECS_SERVICE }} \
+              --region ${{ env.AWS_REGION }}
+
+            echo "✅ Backend deployed successfully to Staging!"
+          else
+            echo "⚠️ ECS cluster not found. Deploy infrastructure first."
+          fi
+
+  build-and-deploy-frontend:
+    name: Build and Deploy Frontend to Staging
+    runs-on: ubuntu-latest
+    environment: staging
+    needs: build-and-deploy-backend
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_STAGING }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Get ALB DNS name
+        id: alb
+        run: |
+          ALB_DNS=$(aws elbv2 describe-load-balancers \
+            --names ai-startup-alb-staging \
+            --query 'LoadBalancers[0].DNSName' \
+            --output text \
+            --region ${{ env.AWS_REGION }} 2>/dev/null || echo "")
+
+          if [ -z "$ALB_DNS" ]; then
+            echo "api-url=http://localhost:3001" >> $GITHUB_OUTPUT
+          else
+            echo "api-url=http://$ALB_DNS" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Install and build
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_URL: ${{ steps.alb.outputs.api-url }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy to S3 and invalidate CloudFront
+        working-directory: frontend
+        run: |
+          if aws s3 ls s3://${{ env.S3_BUCKET }} 2>/dev/null; then
+            aws s3 sync out/ s3://${{ env.S3_BUCKET }}/ --delete --cache-control "public, max-age=31536000, immutable" --exclude "*.html" --exclude "*.json"
+            aws s3 sync out/ s3://${{ env.S3_BUCKET }}/ --exclude "*" --include "*.html" --include "*.json" --cache-control "public, max-age=0, must-revalidate"
+
+            DISTRIBUTION_ID=$(aws cloudfront list-distributions --query "DistributionList.Items[?Origins.Items[?DomainName=='${{ env.S3_BUCKET }}.s3.amazonaws.com']].Id | [0]" --output text 2>/dev/null || echo "")
+            [ ! -z "$DISTRIBUTION_ID" ] && aws cloudfront create-invalidation --distribution-id $DISTRIBUTION_ID --paths "/*"
+          fi
+
+  run-smoke-tests:
+    name: Run Smoke Tests
+    runs-on: ubuntu-latest
+    needs: [build-and-deploy-backend, build-and-deploy-frontend]
+    environment: staging
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_STAGING }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Get endpoints
+        id: endpoints
+        run: |
+          ALB_DNS=$(aws elbv2 describe-load-balancers --names ai-startup-alb-staging --query 'LoadBalancers[0].DNSName' --output text --region ${{ env.AWS_REGION }} 2>/dev/null || echo "")
+          echo "backend-url=http://$ALB_DNS" >> $GITHUB_OUTPUT
+
+      - name: Test backend health
+        run: |
+          BACKEND_URL="${{ steps.endpoints.outputs.backend-url }}/health"
+          echo "Testing backend at: $BACKEND_URL"
+
+          for i in {1..5}; do
+            if curl -f -s "$BACKEND_URL" | grep -q "healthy"; then
+              echo "✅ Backend health check passed"
+              exit 0
+            fi
+            echo "Attempt $i failed, retrying..."
+            sleep 10
+          done
+
+          echo "❌ Backend health check failed"
+          exit 1
