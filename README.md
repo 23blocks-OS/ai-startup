@@ -127,17 +127,54 @@ See [Infrastructure Documentation](./infrastructure/README.md) for detailed depl
 - `NEXT_PUBLIC_API_URL`: Backend API URL
 - `NEXT_PUBLIC_APP_URL`: Frontend app URL
 
+## Documentation
+
+- **[Getting Started](./docs/GETTING_STARTED.md)** - Comprehensive setup guide
+- **[Architecture](./docs/ARCHITECTURE.md)** - System architecture and design decisions
+- **[Developer Tools](./docs/DEVELOPER_TOOLS.md)** - CI/CD, installer, and automation
+- **[Contributing](./docs/CONTRIBUTING.md)** - Contribution guidelines
+- **[Infrastructure](./infrastructure/README.md)** - AWS deployment guide
+
 ## API Documentation
 
 API documentation is available at `/api/docs` when running the backend server.
+
+Base URL: `http://localhost:3001/api/v1`
+
+Key endpoints:
+- `POST /auth/register` - Register new user
+- `POST /auth/login` - User login
+- `POST /ai/sessions/:id/chat` - Chat with AI
+- `GET /companies` - List companies
+- See full API docs in [Architecture](./docs/ARCHITECTURE.md#api-endpoints)
+
+## Developer Tools
+
+### Interactive Installation Script
+```bash
+./scripts/install.sh
+```
+Automatically configures your environment, AWS, and GitHub secrets.
+
+### Branch-Based CI/CD
+- Push to `development` → Deploys to dev
+- Push to `staging` → Deploys to staging with tests
+- Push to `main` → Deploys to production
+
+### Claude Project Context
+AI agents can use `.claude/` files to understand and continue development.
+
+See [Developer Tools Documentation](./docs/DEVELOPER_TOOLS.md) for details.
 
 ## Contributing
 
 This is a private project. For questions or issues, contact the development team.
 
+See [Contributing Guidelines](./docs/CONTRIBUTING.md) for code standards and workflow.
+
 ## License
 
-Proprietary - All rights reserved
+MIT License - See [LICENSE](./LICENSE) file for details.
 
 ## Support
 
